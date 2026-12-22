@@ -24,22 +24,30 @@ export function ThemeControl() {
     document.documentElement.dataset.theme = initial;
   }, []);
 
-  function cycleTheme() {
-    const next = choices[(choices.indexOf(theme) + 1) % choices.length];
+  function selectTheme(next: ThemeChoice) {
     setTheme(next);
     applyTheme(next);
   }
 
   return (
-    <button
-      type="button"
-      onClick={cycleTheme}
-      className="inline-flex h-8 items-center gap-2 rounded border border-line bg-surface px-2.5 text-xs text-fg-muted transition-colors hover:border-accent hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-      aria-label={`Theme: ${theme}. Activate to switch theme.`}
-      title={`Theme: ${theme}`}
+    <div
+      className="inline-flex h-8 items-center rounded border border-line bg-surface p-0.5"
+      role="group"
+      aria-label="Theme mode"
     >
-      <span aria-hidden="true" className="font-mono text-sm">◐</span>
-      <span className="capitalize">{theme}</span>
-    </button>
+      {choices.map((choice) => (
+        <button
+          key={choice}
+          type="button"
+          onClick={() => selectTheme(choice)}
+          aria-pressed={theme === choice}
+          className={`h-full rounded px-2 text-xs capitalize transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
+            theme === choice ? "bg-raised text-fg" : "text-fg-muted hover:text-fg"
+          }`}
+        >
+          {choice}
+        </button>
+      ))}
+    </div>
   );
 }

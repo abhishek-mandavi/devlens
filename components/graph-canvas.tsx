@@ -31,6 +31,7 @@ type ModuleNodeData = {
 type PanelNodeData = ModuleNodeData & {
   visibleStart: number;
   visibleCount: number;
+  categoryMatchedCount: number | null;
   onScroll: (id: string, direction: -1 | 1) => void;
 };
 
@@ -125,6 +126,11 @@ function FolderPanelView({ data }: NodeProps<PanelNode>) {
           <span className="truncate font-mono text-[0.68rem] text-fg">{module.label}</span>
           <span className="ml-auto shrink-0 text-[0.6rem] text-fg-muted">{module.files.length} files</span>
         </span>
+        {data.categoryMatchedCount !== null && (
+          <span className="mt-0.5 pl-3.5 font-mono text-[0.56rem] text-fg-muted">
+            {data.categoryMatchedCount} match
+          </span>
+        )}
         <span className="mt-1 flex gap-3 pl-3.5 font-mono text-[0.58rem] text-fg-muted">
           <span>in {module.fanIn}</span>
           <span>out {module.fanOut}</span>
@@ -205,7 +211,7 @@ const nodeTypes = {
 
 function GraphFlow() {
   const [expandedFolders, setExpandedFolders] = useState<ReadonlySet<string>>(() => new Set());
-  const { selectedId, hoveredId, setSelectedId, setHoveredId } = useGraphSelection();
+  const { selectedId, hoveredId, categoryFilter, setSelectedId, setHoveredId } = useGraphSelection();
   const [rowOffsets, setRowOffsets] = useState<ReadonlyMap<string, number>>(() => new Map());
   const [nodePositions, setNodePositions] = useState<ReadonlyMap<string, { x: number; y: number }>>(
     () => new Map(),
@@ -292,10 +298,16 @@ function GraphFlow() {
     () =>
       model.nodes.map((graphNode) => {
         const isSelected = focusId === graphNode.id;
-        const isDimmed =
+        const isDimmedByFocus =
           activeIds !== null &&
           !activeIds.has(graphNode.id) &&
           (graphNode.kind === "file" || !activeIds.has(graphNode.module.id));
+        const isCategoryMatch = !categoryFilter || (
+          graphNode.kind === "file"
+            ? graphNode.file.language === categoryFilter
+            : graphNode.module.files.some((file) => file.language === categoryFilter)
+        );
+        const isDimmed = isDimmedByFocus || !isCategoryMatch;
         const style = { width: graphNode.width, height: graphNode.height };
         if (graphNode.kind === "module") {
           return {
@@ -321,6 +333,9 @@ function GraphFlow() {
               dimmed: isDimmed,
               visibleStart: graphNode.visibleStart,
               visibleCount: graphNode.visibleCount,
+              categoryMatchedCount: categoryFilter
+                ? graphNode.module.files.filter((file) => file.language === categoryFilter).length
+                : null,
               onScroll: scrollPanel,
             },
             draggable: true,
@@ -346,7 +361,7 @@ function GraphFlow() {
         }
         return graphNode;
       }),
-    [activeIds, focusId, model.nodes, nodePositions, scrollPanel],
+    [activeIds, categoryFilter, focusId, model.nodes, nodePositions, scrollPanel],
   );
   const [flowNodes, setFlowNodes, applyFlowNodeChanges] = useNodesState<CanvasNode>(nodes);
 
@@ -383,7 +398,14 @@ function GraphFlow() {
           selectedFile ? id === focusId : id === focusId || endpointOwner(id) === focusId;
         const selectedSource = matchesSelected(edge.source);
         const selectedTarget = matchesSelected(edge.target);
-        const active = focusId === null || selectedSource || selectedTarget;
+        const matchesCategory = (id: string) => {
+          const endpoint = model.nodes.find((node) => node.id === id);
+          if (!categoryFilter || !endpoint) return true;
+          if (endpoint.kind === "file") return endpoint.file.language === categoryFilter;
+          return endpoint.module.files.some((file) => file.language === categoryFilter);
+        };
+        const categoryActive = matchesCategory(edge.source) && matchesCategory(edge.target);
+        const active = (focusId === null || selectedSource || selectedTarget) && categoryActive;
         const color = selectedSource
           ? "var(--outgoing)"
           : selectedTarget
@@ -402,7 +424,7 @@ function GraphFlow() {
           data: { count: edge.count },
         };
       }),
-    [focusId, model.edges, model.nodes],
+    [categoryFilter, focusId, model.edges, model.nodes],
   );
 
   useEffect(() => {

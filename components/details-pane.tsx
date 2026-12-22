@@ -1,13 +1,15 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { parseResult } from "@/data/phase-04-preview.mts";
 import { foldModules, type ModuleGroup } from "@/lib/graph/model.mts";
+import { walkDependencies, type WalkDirection } from "@/lib/graph/insights.mts";
 import type { ParsedFile } from "@/lib/parser/types.mts";
 import { useGraphSelection } from "@/components/graph-selection";
 
 function repositoryName(root: string) {
-  return root.split(/[\\/]/).filter(Boolean).at(-1) ?? "Repository";
+  const folderName = root.split(/[\\/]/).filter(Boolean).at(-1) ?? "Repository";
+  return folderName.replace(/^devlens-phase\d+-/i, "").replace(/-[a-f\d]{32}$/i, "");
 }
 
 function fileKind(file: ParsedFile) {
@@ -96,14 +98,41 @@ function Summary({ modules }: { modules: readonly ModuleGroup[] }) {
 }
 
 function FileStructure({ file, modules }: { file: ParsedFile; modules: readonly ModuleGroup[] }) {
+  const [walkDirection, setWalkDirection] = useState<WalkDirection | null>(null);
   const imports = [...new Set(parseResult.edges.filter((edge) => edge.source === file.path).map((edge) => edge.target))].sort();
   const dependents = [...new Set(parseResult.edges.filter((edge) => edge.target === file.path).map((edge) => edge.source))].sort();
+  const walkPaths = walkDirection ? walkDependencies(parseResult.edges, file.path, walkDirection, 2) : [];
   return (
     <div className="space-y-3 p-3">
       <section>
         <p className="break-all font-mono text-[0.68rem] text-fg">{file.path}</p>
         <p className="mt-1 text-[0.62rem] text-fg-muted">{fileKind(file)} · {file.language} · {file.lines} lines</p>
       </section>
+      <section className="flex flex-wrap gap-1.5">
+        <button
+          type="button"
+          aria-pressed={walkDirection === "incoming"}
+          onClick={() => setWalkDirection(walkDirection === "incoming" ? null : "incoming")}
+          className={`border px-2 py-1 text-[0.6rem] ${walkDirection === "incoming" ? "border-accent text-fg" : "border-line text-fg-muted hover:text-fg"}`}
+        >
+          Blast radius
+        </button>
+        <button
+          type="button"
+          aria-pressed={walkDirection === "outgoing"}
+          onClick={() => setWalkDirection(walkDirection === "outgoing" ? null : "outgoing")}
+          className={`border px-2 py-1 text-[0.6rem] ${walkDirection === "outgoing" ? "border-accent text-fg" : "border-line text-fg-muted hover:text-fg"}`}
+        >
+          Dependency chain
+        </button>
+      </section>
+      {walkDirection && (
+        <PathList
+          title={`${walkDirection === "incoming" ? "Blast radius" : "Dependency chain"} · depth 2 (${walkPaths.length})`}
+          paths={walkPaths}
+          modules={modules}
+        />
+      )}
       <PathList title={`Imports (${imports.length})`} paths={imports} modules={modules} />
       <PathList title={`Imported by (${dependents.length})`} paths={dependents} modules={modules} />
     </div>

@@ -19,8 +19,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createGraphModel, foldModules, visibleRowsPerPanel, type ModuleGroup } from "@/lib/graph/model.mts";
 import { useGraphSelection } from "@/components/graph-selection";
-import { parseResult } from "@/data/phase-04-preview.mts";
-import type { ParsedFile } from "@/lib/parser/types.mts";
+import type { DependencyEdge, ParsedFile } from "@/lib/parser/types.mts";
 
 type ModuleNodeData = {
   module: ModuleGroup;
@@ -209,7 +208,7 @@ const nodeTypes = {
   file: FileRowView,
 };
 
-function GraphFlow() {
+function GraphFlow({ files, fileEdges }: { files: ParsedFile[]; fileEdges: DependencyEdge[] }) {
   const [expandedFolders, setExpandedFolders] = useState<ReadonlySet<string>>(() => new Set());
   const { selectedId, hoveredId, categoryFilter, setSelectedId, setHoveredId } = useGraphSelection();
   const [rowOffsets, setRowOffsets] = useState<ReadonlyMap<string, number>>(() => new Map());
@@ -218,7 +217,7 @@ function GraphFlow() {
   );
   const { fitView, getViewport, viewportInitialized } = useReactFlow<CanvasNode, CanvasEdge>();
   const previousExpansion = useRef("");
-  const allModules = useMemo(() => foldModules(parseResult.files, parseResult.edges), []);
+  const allModules = useMemo(() => foldModules(files, fileEdges), [fileEdges, files]);
   const selectedFilePath = selectedId?.startsWith("file:") ? selectedId.slice("file:".length) : null;
   const selectedFileFolder = selectedFilePath
     ? allModules.find((folderGroup) => folderGroup.files.some((file) => file.path === selectedFilePath))
@@ -235,8 +234,8 @@ function GraphFlow() {
     return new Map([...rowOffsets, [selectedFileFolder.id, nextOffset]]);
   }, [rowOffsets, selectedFileFolder, selectedFilePath]);
   const model = useMemo(
-    () => createGraphModel(parseResult.files, parseResult.edges, effectiveExpandedFolders, effectiveRowOffsets),
-    [effectiveExpandedFolders, effectiveRowOffsets],
+    () => createGraphModel(files, fileEdges, effectiveExpandedFolders, effectiveRowOffsets),
+    [effectiveExpandedFolders, effectiveRowOffsets, fileEdges, files],
   );
 
   const toggleFolder = useCallback((id: string) => {
@@ -269,7 +268,7 @@ function GraphFlow() {
     if (!focusId) return null;
     const selectedNode = model.nodes.find((node) => node.id === focusId);
     const selectedFile = focusId.startsWith("file:")
-      ? parseResult.files.find((file) => `file:${file.path}` === focusId)
+      ? files.find((file) => `file:${file.path}` === focusId)
       : undefined;
     const selectedFolder = selectedNode?.module ?? model.modules.find((folderGroup) => folderGroup.id === focusId);
     const isFileSelection = Boolean(selectedFile);
@@ -292,7 +291,7 @@ function GraphFlow() {
       }
     }
     return active;
-  }, [focusId, model.edges, model.modules, model.nodes]);
+  }, [files, focusId, model.edges, model.modules, model.nodes]);
 
   const nodes = useMemo<CanvasNode[]>(
     () =>
@@ -469,11 +468,11 @@ function GraphFlow() {
   );
 }
 
-export function GraphCanvas() {
+export function GraphCanvas({ files, edges }: { files: ParsedFile[]; edges: DependencyEdge[] }) {
   return (
     <div className="h-full min-h-[36rem] w-full">
       <ReactFlowProvider>
-        <GraphFlow />
+        <GraphFlow files={files} fileEdges={edges} />
       </ReactFlowProvider>
     </div>
   );

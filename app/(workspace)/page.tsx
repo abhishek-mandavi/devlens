@@ -1,4 +1,5 @@
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { AnalyzeRepositoryForm } from "@/components/analyze-repository-form";
 
 type AnalysisRow = {
   id: string;
@@ -33,6 +34,11 @@ function relativeTime(value: string | null) {
   if (elapsedSeconds < 3600) return `${Math.floor(elapsedSeconds / 60)}m ago`;
   if (elapsedSeconds < 86_400) return `${Math.floor(elapsedSeconds / 3600)}h ago`;
   return `${Math.floor(elapsedSeconds / 86_400)}d ago`;
+}
+
+function isStale(analysis: AnalysisRow) {
+  return analysis.status !== "completed" && analysis.status !== "failed" &&
+    Date.now() - new Date(analysis.created_at).getTime() > 5 * 60 * 1000;
 }
 
 function repositoryLabel(project: AnalysisRow["project"]) {
@@ -83,6 +89,10 @@ export default async function WorkspacePage() {
             {analyses.length} {analyses.length === 1 ? "analysis" : "analyses"}
           </span>
         </div>
+      </div>
+
+      <div className="mb-5 max-w-3xl">
+        <AnalyzeRepositoryForm />
       </div>
 
       {analyses.length === 0 ? (
@@ -141,7 +151,11 @@ export default async function WorkspacePage() {
                             className={`mt-[0.3rem] size-1.5 shrink-0 rounded-full ${stateColor[analysis.status]}`}
                           />
                           <div className="min-w-0">
-                            <span className="text-fg">{stateLabel[analysis.status]}</span>
+                            <a href={`/analyses/${analysis.id}/progress`} className="text-fg hover:text-accent hover:underline">
+                              {isStale(analysis)
+                                ? "Stale"
+                                : stateLabel[analysis.status]}
+                            </a>
                             {analysis.error_message && (
                               <p className="mt-1 max-w-[32rem] text-[0.68rem] leading-4 text-fg-muted">
                                 {analysis.error_message}

@@ -154,17 +154,3 @@ grant select, insert, update, delete on
   public.insights
 to authenticated;
 
--- Demo records for two isolated workspaces. Replace these IDs with Clerk
--- organization IDs when using the seed locally with real accounts.
-insert into public.organizations (id, name) values
-  ('org_demo_alpha', 'Demo Alpha'),
-  ('org_demo_beta', 'Demo Beta');
-
-insert into public.projects (id, organization_id, repository_url, name) values
-  ('10000000-0000-4000-8000-000000000001', 'org_demo_alpha', 'https://github.com/example/cartograph-web', 'cartograph-web'),
-  ('10000000-0000-4000-8000-000000000002', 'org_demo_beta', 'https://github.com/example/platform-api', 'platform-api');
-
-insert into public.analyses (id, organization_id, project_id, status, created_at) values
-  ('20000000-0000-4000-8000-000000000001', 'org_demo_alpha', '10000000-0000-4000-8000-000000000001', 'completed', now() - interval '2 days'),
-  ('20000000-0000-4000-8000-000000000002', 'org_demo_alpha', '10000000-0000-4000-8000-000000000001', 'running', now() - interval '5 minutes'),
-  ('20000000-0000-4000-8000-000000000003', 'org_demo_beta', '10000000-0000-4000-8000-000000000002', 'completed', now() - interval '1 day');

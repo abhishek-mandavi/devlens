@@ -23,7 +23,9 @@
     "parser": "^0.1.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "ts-morph": "^29.0.1"
+    "tar": "^8.1.12",
+    "ts-morph": "^29.0.1",
+    "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",

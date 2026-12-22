@@ -17,7 +17,8 @@ import {
   type OnNodesChange,
 } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createGraphModel, visibleRowsPerPanel, type ModuleGroup } from "@/lib/graph/model.mts";
+import { createGraphModel, foldModules, visibleRowsPerPanel, type ModuleGroup } from "@/lib/graph/model.mts";
+import { useGraphSelection } from "@/components/graph-selection";
 import { parseResult } from "@/data/phase-04-preview.mts";
 import type { ParsedFile } from "@/lib/parser/types.mts";
 
@@ -204,28 +205,44 @@ const nodeTypes = {
 
 function GraphFlow() {
   const [expandedFolders, setExpandedFolders] = useState<ReadonlySet<string>>(() => new Set());
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const { selectedId, hoveredId, setSelectedId, setHoveredId } = useGraphSelection();
   const [rowOffsets, setRowOffsets] = useState<ReadonlyMap<string, number>>(() => new Map());
   const [nodePositions, setNodePositions] = useState<ReadonlyMap<string, { x: number; y: number }>>(
     () => new Map(),
   );
   const { fitView, getViewport, viewportInitialized } = useReactFlow<CanvasNode, CanvasEdge>();
   const previousExpansion = useRef("");
+  const allModules = useMemo(() => foldModules(parseResult.files, parseResult.edges), []);
+  const selectedFilePath = selectedId?.startsWith("file:") ? selectedId.slice("file:".length) : null;
+  const selectedFileFolder = selectedFilePath
+    ? allModules.find((folderGroup) => folderGroup.files.some((file) => file.path === selectedFilePath))
+    : undefined;
+  const effectiveExpandedFolders = useMemo(() => {
+    if (!selectedFileFolder || expandedFolders.has(selectedFileFolder.id)) return expandedFolders;
+    return new Set([...expandedFolders, selectedFileFolder.id]);
+  }, [expandedFolders, selectedFileFolder]);
+  const effectiveRowOffsets = useMemo(() => {
+    if (!selectedFileFolder || !selectedFilePath) return rowOffsets;
+    const rowIndex = selectedFileFolder.files.findIndex((file) => file.path === selectedFilePath);
+    const nextOffset = Math.min(rowIndex, Math.max(0, selectedFileFolder.files.length - visibleRowsPerPanel));
+    if (rowOffsets.get(selectedFileFolder.id) === nextOffset) return rowOffsets;
+    return new Map([...rowOffsets, [selectedFileFolder.id, nextOffset]]);
+  }, [rowOffsets, selectedFileFolder, selectedFilePath]);
   const model = useMemo(
-    () => createGraphModel(parseResult.files, parseResult.edges, expandedFolders, rowOffsets),
-    [expandedFolders, rowOffsets],
+    () => createGraphModel(parseResult.files, parseResult.edges, effectiveExpandedFolders, effectiveRowOffsets),
+    [effectiveExpandedFolders, effectiveRowOffsets],
   );
 
   const toggleFolder = useCallback((id: string) => {
     setExpandedFolders((current) => {
       const next = new Set(current);
-      if (next.has(id)) next.delete(id);
+      if (effectiveExpandedFolders.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
     setSelectedId(id);
-  }, []);
-  const selectFile = useCallback((path: string) => setSelectedId(`file:${path}`), []);
+  }, [effectiveExpandedFolders, setSelectedId]);
+  const selectFile = useCallback((path: string) => setSelectedId(`file:${path}`), [setSelectedId]);
   const scrollPanel = useCallback((id: string, direction: -1 | 1) => {
     const folderGroup = model.modules.find((candidate) => candidate.id === id);
     if (!folderGroup) return;
@@ -241,18 +258,24 @@ function GraphFlow() {
       return next;
     });
   }, [model.modules]);
+  const focusId = hoveredId ?? selectedId;
   const activeIds = useMemo(() => {
-    if (!selectedId) return null;
-    const selectedNode = model.nodes.find((node) => node.id === selectedId);
-    const active = new Set<string>([selectedId]);
-    if (selectedNode?.kind === "file") active.add(selectedNode.module.id);
+    if (!focusId) return null;
+    const selectedNode = model.nodes.find((node) => node.id === focusId);
+    const selectedFile = focusId.startsWith("file:")
+      ? parseResult.files.find((file) => `file:${file.path}` === focusId)
+      : undefined;
+    const selectedFolder = selectedNode?.module ?? model.modules.find((folderGroup) => folderGroup.id === focusId);
+    const isFileSelection = Boolean(selectedFile);
+    const active = new Set<string>([focusId]);
+    if (selectedFile && selectedFolder) active.add(selectedFolder.id);
 
     const ownerOf = (id: string) => {
       const node = model.nodes.find((candidate) => candidate.id === id);
       return node?.kind === "file" ? node.module.id : id;
     };
     const touchesSelection = (id: string) =>
-      selectedNode?.kind === "file" ? id === selectedId : id === selectedId || ownerOf(id) === selectedId;
+      isFileSelection ? id === focusId : id === focusId || ownerOf(id) === focusId;
 
     for (const edge of model.edges) {
       if (touchesSelection(edge.source) || touchesSelection(edge.target)) {
@@ -263,12 +286,12 @@ function GraphFlow() {
       }
     }
     return active;
-  }, [model.edges, model.nodes, selectedId]);
+  }, [focusId, model.edges, model.modules, model.nodes]);
 
   const nodes = useMemo<CanvasNode[]>(
     () =>
       model.nodes.map((graphNode) => {
-        const isSelected = selectedId === graphNode.id;
+        const isSelected = focusId === graphNode.id;
         const isDimmed =
           activeIds !== null &&
           !activeIds.has(graphNode.id) &&
@@ -323,7 +346,7 @@ function GraphFlow() {
         }
         return graphNode;
       }),
-    [activeIds, model.nodes, nodePositions, scrollPanel, selectedId],
+    [activeIds, focusId, model.nodes, nodePositions, scrollPanel],
   );
   const [flowNodes, setFlowNodes, applyFlowNodeChanges] = useNodesState<CanvasNode>(nodes);
 
@@ -351,17 +374,16 @@ function GraphFlow() {
   const edges = useMemo<CanvasEdge[]>(
     () =>
       model.edges.map((edge) => {
-        const selectedNode = model.nodes.find((node) => node.id === selectedId);
-        const selectedIsFile = selectedNode?.kind === "file";
+        const selectedFile = focusId?.startsWith("file:");
         const endpointOwner = (id: string) => {
           const endpointNode = model.nodes.find((node) => node.id === id);
           return endpointNode?.kind === "file" ? endpointNode.module.id : id;
         };
         const matchesSelected = (id: string) =>
-          selectedIsFile ? id === selectedId : id === selectedId || endpointOwner(id) === selectedId;
+          selectedFile ? id === focusId : id === focusId || endpointOwner(id) === focusId;
         const selectedSource = matchesSelected(edge.source);
         const selectedTarget = matchesSelected(edge.target);
-        const active = selectedId === null || selectedSource || selectedTarget;
+        const active = focusId === null || selectedSource || selectedTarget;
         const color = selectedSource
           ? "var(--outgoing)"
           : selectedTarget
@@ -380,7 +402,7 @@ function GraphFlow() {
           data: { count: edge.count },
         };
       }),
-    [model.edges, model.nodes, selectedId],
+    [focusId, model.edges, model.nodes],
   );
 
   useEffect(() => {
@@ -412,6 +434,8 @@ function GraphFlow() {
         if (node.type === "file") selectFile(node.data.file.path);
         else toggleFolder(node.id);
       }}
+      onNodeMouseEnter={(_event, node) => setHoveredId(node.id)}
+      onNodeMouseLeave={(_event, node) => setHoveredId((current) => current === node.id ? null : current)}
       panOnDrag
       zoomOnDoubleClick={false}
       onPaneClick={() => setSelectedId(null)}

@@ -6,15 +6,24 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "parse": "node scripts/parse-repository.mts",
+    "typecheck:parser": "tsc --project tsconfig.parser.json"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.15.3",
+    "@dagrejs/dagre": "^3.1.5",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.1",
+    "@xyflow/react": "^13.1.0",
+    "cookie": "^2.0.2",
+    "cookie-parser": "^1.4.7",
     "next": "16.5.3",
+    "parse": "^8.7.2",
+    "parser": "^0.1.4",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "ts-morph": "^29.0.1"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",

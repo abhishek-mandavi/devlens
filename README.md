@@ -18,3 +18,9 @@ Clerk Organizations and first-organization auto-creation are enabled for the sel
 ## Production build
 
 Run `npm run build`.
+
+## Repository parser
+
+Run the standalone parser with `npm run parse -- <repository-directory>`. It prints file and import coverage, including skipped and unresolved reasons. Add `--out <result.mts>` to write the complete typed parse result to a file outside the repository.
+
+Run `npm run typecheck:parser` to type-check the parser and CLI.

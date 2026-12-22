@@ -1,32 +1,54 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 type ThemeChoice = "system" | "light" | "dark";
 const choices: ThemeChoice[] = ["system", "light", "dark"];
+const themeChangeEvent = "devlens-theme-change";
 
-function applyTheme(theme: ThemeChoice) {
-  document.documentElement.dataset.theme = theme;
-  if (theme === "system") {
-    localStorage.removeItem("devlens-theme");
-  } else {
-    localStorage.setItem("devlens-theme", theme);
+function readStoredTheme(): ThemeChoice {
+  try {
+    const saved = localStorage.getItem("devlens-theme");
+    return saved === "light" || saved === "dark" ? saved : "system";
+  } catch {
+    return "system";
   }
 }
 
-export function ThemeControl() {
-  const [theme, setTheme] = useState<ThemeChoice>("system");
+function readTheme(): ThemeChoice {
+  const theme = document.documentElement.dataset.theme;
+  return theme === "light" || theme === "dark" ? theme : "system";
+}
 
-  useEffect(() => {
-    const saved = localStorage.getItem("devlens-theme");
-    const initial: ThemeChoice = saved === "light" || saved === "dark" ? saved : "system";
-    setTheme(initial);
-    document.documentElement.dataset.theme = initial;
-  }, []);
+function applyTheme(theme: ThemeChoice) {
+  document.documentElement.dataset.theme = theme;
+  try {
+    if (theme === "system") localStorage.removeItem("devlens-theme");
+    else localStorage.setItem("devlens-theme", theme);
+  } catch {
+    // The selected theme still applies to this page when storage is unavailable.
+  }
+}
+
+function subscribe(onChange: () => void) {
+  const handleStorage = () => {
+    applyTheme(readStoredTheme());
+    onChange();
+  };
+  document.addEventListener(themeChangeEvent, onChange);
+  window.addEventListener("storage", handleStorage);
+  return () => {
+    document.removeEventListener(themeChangeEvent, onChange);
+    window.removeEventListener("storage", handleStorage);
+  };
+}
+
+export function ThemeControl() {
+  const theme = useSyncExternalStore(subscribe, readTheme, () => "system");
 
   function selectTheme(next: ThemeChoice) {
-    setTheme(next);
     applyTheme(next);
+    document.dispatchEvent(new Event(themeChangeEvent));
   }
 
   return (

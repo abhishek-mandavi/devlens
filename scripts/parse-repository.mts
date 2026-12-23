@@ -53,7 +53,7 @@ function printSummary(result: Awaited<ReturnType<typeof parseRepository>>) {
   console.log(`Folders: ${folders.size}`);
   console.log(`Edges: ${result.edges.length}`);
   console.log(
-    `Imports: ${result.coverage.importsSeen} seen; ${result.coverage.resolved} resolved; ${result.coverage.external} external; ${result.coverage.excluded} excluded; ${result.coverage.unresolved} unresolved`,
+    `Imports and requires: ${result.coverage.importsSeen} seen; ${result.coverage.resolved} resolved; ${result.coverage.external} external; ${result.coverage.excluded} excluded; ${result.coverage.unresolved} unresolved`,
   );
   console.log(`Re-exports: ${reExports.length} found; ${resolvedReExports.length} resolved`);
 

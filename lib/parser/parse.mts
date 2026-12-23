@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import ts from "typescript";
-import { fallbackAdapter } from "./adapter.mts";
+import { fallbackAdapter, frameworkAdapters } from "./adapter.mts";
 import type {
   DependencyEdge,
   EdgeKind,
@@ -10,6 +10,7 @@ import type {
   ParseOptions,
   ParseResult,
   ParsedFile,
+  ParsedRoute,
   SkippedFile,
 } from "./types.mts";
 
@@ -139,7 +140,9 @@ function collectImports(sourceFile: ts.SourceFile): ImportOccurrence[] {
       occurrences.push({
         specifier: "<non-literal>",
         kind,
-        excludedReason: "dynamic_import_requires_a_literal_string",
+        excludedReason: kind === "require"
+          ? "require_requires_a_literal_string"
+          : "dynamic_import_requires_a_literal_string",
       });
     }
   };
@@ -154,6 +157,12 @@ function collectImports(sourceFile: ts.SourceFile): ImportOccurrence[] {
       node.expression.kind === ts.SyntaxKind.ImportKeyword
     ) {
       addLiteral(node.arguments[0], "dynamic-import");
+    } else if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "require"
+    ) {
+      addLiteral(node.arguments[0], "require");
     }
     ts.forEachChild(node, visit);
   };
@@ -235,6 +244,55 @@ function getModuleKind(sourceFile: ts.SourceFile): ParsedFile["moduleKind"] {
   return ts.isExternalModule(sourceFile) ? "module" : "script";
 }
 
+function staticPropertyName(name: ts.PropertyName): string | null {
+  if (ts.isIdentifier(name) || ts.isStringLiteralLike(name) || ts.isNumericLiteral(name)) return name.text;
+  return null;
+}
+
+function isModuleExports(node: ts.Expression): node is ts.PropertyAccessExpression {
+  return ts.isPropertyAccessExpression(node) && node.name.text === "exports" &&
+    ts.isIdentifier(node.expression) && node.expression.text === "module";
+}
+
+function commonJsExportNames(sourceFile: ts.SourceFile) {
+  const names = new Set<string>();
+  let exportsAliasConnected = true;
+
+  for (const statement of sourceFile.statements) {
+    if (!ts.isExpressionStatement(statement) || !ts.isBinaryExpression(statement.expression) ||
+      statement.expression.operatorToken.kind !== ts.SyntaxKind.EqualsToken) continue;
+    const { left, right } = statement.expression;
+
+    if (isModuleExports(left)) {
+      names.clear();
+      exportsAliasConnected = false;
+      if (ts.isObjectLiteralExpression(right)) {
+        for (const property of right.properties) {
+          if (ts.isSpreadAssignment(property)) continue;
+          const name = staticPropertyName(property.name);
+          if (name !== null) names.add(name);
+        }
+      }
+      continue;
+    }
+
+    if (ts.isIdentifier(left) && left.text === "exports") {
+      exportsAliasConnected = false;
+      continue;
+    }
+
+    if (!ts.isPropertyAccessExpression(left)) continue;
+    const name = left.name.text;
+    if (isModuleExports(left.expression)) {
+      names.add(name);
+    } else if (exportsAliasConnected && ts.isIdentifier(left.expression) && left.expression.text === "exports") {
+      names.add(name);
+    }
+  }
+
+  return [...names].sort((left, right) => left.localeCompare(right));
+}
+
 export async function parseRepository(
   directory: string,
   options: ParseOptions = {},
@@ -248,14 +306,13 @@ export async function parseRepository(
   }
   if (!rootInfo.isDirectory()) throw new Error(`Repository path is not a directory: ${root}`);
 
-  const adapter = options.adapter ?? fallbackAdapter;
   const compilerOptions = loadCompilerOptions(root);
   const absoluteExclusions = new Set((options.excludedPaths ?? []).map(canonicalPath));
   const discovered = await findSourceFiles(root);
   const candidateFiles = new Map<string, string>();
   const parsedFiles: ParsedFile[] = [];
   const skippedFiles: SkippedFile[] = [];
-  const parsedSources: Array<{ absolutePath: string; relativePath: string; sourceFile: ts.SourceFile }> = [];
+  const parsedSources: Array<{ absolutePath: string; relativePath: string; sourceFile: ts.SourceFile; source: string }> = [];
 
   for (const absolutePath of discovered) {
     const relativePath = normalizeRelativePath(path.relative(root, absolutePath));
@@ -305,19 +362,27 @@ export async function parseRepository(
       continue;
     }
 
-    const folder = path.posix.dirname(relativePath);
+    parsedSources.push({ absolutePath, relativePath, sourceFile, source });
+  }
+
+  const frameworkSources = parsedSources.map(({ relativePath, sourceFile }) => ({ path: relativePath, sourceFile }));
+  const adapter = options.adapter ?? frameworkAdapters.find((candidate) => candidate.detect(frameworkSources)) ?? fallbackAdapter;
+  const routes: ParsedRoute[] = [];
+  for (const parsed of parsedSources) {
+    const folder = path.posix.dirname(parsed.relativePath);
     parsedFiles.push({
-      path: relativePath,
+      path: parsed.relativePath,
       folder: folder === "." ? "" : folder,
-      language: languageFor(absolutePath),
-      lines: lineCount(source),
-      hash: createHash("sha256").update(source).digest("hex"),
-      moduleKind: getModuleKind(sourceFile),
-      frameworkRole: adapter.classifyFile(relativePath, sourceFile),
+      language: languageFor(parsed.absolutePath),
+      lines: lineCount(parsed.source),
+      hash: createHash("sha256").update(parsed.source).digest("hex"),
+      moduleKind: getModuleKind(parsed.sourceFile),
+      frameworkRole: adapter.classifyFile(parsed.relativePath, parsed.sourceFile),
+      commonJsExports: commonJsExportNames(parsed.sourceFile),
       fanIn: 0,
       fanOut: 0,
     });
-    parsedSources.push({ absolutePath, relativePath, sourceFile });
+    routes.push(...adapter.extractRoutes(parsed.relativePath, parsed.sourceFile));
   }
 
   const edgesByKey = new Map<string, DependencyEdge>();
@@ -381,13 +446,15 @@ export async function parseRepository(
   const countStatus = (status: ImportCoverage["status"]) =>
     imports.filter((item) => item.status === status).length;
   return {
-    version: 1,
+    version: 2,
     root,
     adapter: adapter.name,
     filesFound: discovered.length,
     filesParsed: parsedFiles.length,
     filesSkipped: skippedFiles.length,
     files: parsedFiles,
+    routes: [...new Map(routes.map((route) => [`${route.file}\0${route.method}\0${route.path}`, route])).values()]
+      .sort((left, right) => left.path.localeCompare(right.path) || left.method.localeCompare(right.method) || left.file.localeCompare(right.file)),
     edges,
     skippedFiles,
     coverage: {

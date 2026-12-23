@@ -52,6 +52,10 @@ function languageSwatch(language: ParsedFile["language"]) {
   return language === "typescript" ? "bg-[var(--kind-1)]" : "bg-[var(--kind-4)]";
 }
 
+function fileMatchesCategory(file: ParsedFile, category: string) {
+  return category === file.language || file.frameworkRole === category;
+}
+
 function moduleClass(selected: boolean, dimmed: boolean) {
   return `relative h-full w-full overflow-visible border bg-surface text-left ${
     selected ? "border-accent" : "border-line"
@@ -303,8 +307,8 @@ function GraphFlow({ files, fileEdges }: { files: ParsedFile[]; fileEdges: Depen
           (graphNode.kind === "file" || !activeIds.has(graphNode.module.id));
         const isCategoryMatch = !categoryFilter || (
           graphNode.kind === "file"
-            ? graphNode.file.language === categoryFilter
-            : graphNode.module.files.some((file) => file.language === categoryFilter)
+            ? fileMatchesCategory(graphNode.file, categoryFilter)
+            : graphNode.module.files.some((file) => fileMatchesCategory(file, categoryFilter))
         );
         const isDimmed = isDimmedByFocus || !isCategoryMatch;
         const style = { width: graphNode.width, height: graphNode.height };
@@ -333,7 +337,7 @@ function GraphFlow({ files, fileEdges }: { files: ParsedFile[]; fileEdges: Depen
               visibleStart: graphNode.visibleStart,
               visibleCount: graphNode.visibleCount,
               categoryMatchedCount: categoryFilter
-                ? graphNode.module.files.filter((file) => file.language === categoryFilter).length
+                ? graphNode.module.files.filter((file) => fileMatchesCategory(file, categoryFilter)).length
                 : null,
               onScroll: scrollPanel,
             },
@@ -397,13 +401,13 @@ function GraphFlow({ files, fileEdges }: { files: ParsedFile[]; fileEdges: Depen
           selectedFile ? id === focusId : id === focusId || endpointOwner(id) === focusId;
         const selectedSource = matchesSelected(edge.source);
         const selectedTarget = matchesSelected(edge.target);
-        const matchesCategory = (id: string) => {
+        const endpointMatchesCategory = (id: string) => {
           const endpoint = model.nodes.find((node) => node.id === id);
           if (!categoryFilter || !endpoint) return true;
-          if (endpoint.kind === "file") return endpoint.file.language === categoryFilter;
-          return endpoint.module.files.some((file) => file.language === categoryFilter);
+          if (endpoint.kind === "file") return fileMatchesCategory(endpoint.file, categoryFilter);
+          return endpoint.module.files.some((file) => fileMatchesCategory(file, categoryFilter));
         };
-        const categoryActive = matchesCategory(edge.source) && matchesCategory(edge.target);
+        const categoryActive = endpointMatchesCategory(edge.source) && endpointMatchesCategory(edge.target);
         const active = (focusId === null || selectedSource || selectedTarget) && categoryActive;
         const color = selectedSource
           ? "var(--outgoing)"

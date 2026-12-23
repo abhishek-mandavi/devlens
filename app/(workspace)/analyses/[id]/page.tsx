@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { RepositoryMapWorkspace } from "@/components/repository-map-workspace";
-import type { DependencyEdge, ParsedFile } from "@/lib/parser/types.mts";
+import type { DependencyEdge, ParsedFile, ParsedRoute } from "@/lib/parser/types.mts";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 type FileRow = {
@@ -13,6 +13,7 @@ type FileRow = {
   content_hash: string | null;
   module_kind: "module" | "script";
   framework_role: string | null;
+  commonjs_exports: string[];
   fan_in: number;
   fan_out: number;
 };
@@ -23,12 +24,14 @@ type EdgeRow = {
   kind: string;
 };
 
+type RouteRow = { file_id: string; method: string; path: string };
+
 export default async function AnalysisMapPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const supabase = await createSupabaseServerClient();
   const { data: analysis, error } = await supabase
     .from("analyses")
-    .select("id,status,commit_sha,files_parsed,imports_seen,imports_resolved,imports_unresolved,project:projects(name,repository_url)")
+    .select("id,status,commit_sha,parser_adapter,files_parsed,imports_seen,imports_resolved,imports_unresolved,project:projects(name,repository_url)")
     .eq("id", id)
     .maybeSingle();
 
@@ -36,10 +39,10 @@ export default async function AnalysisMapPage({ params }: { params: Promise<{ id
   if (!analysis) notFound();
   if (analysis.status !== "completed") redirect(`/analyses/${id}/progress`);
 
-  const [fileResult, edgeResult] = await Promise.all([
+  const [fileResult, edgeResult, routeResult] = await Promise.all([
     supabase
       .from("files")
-      .select("id,path,folder,language,line_count,content_hash,module_kind,framework_role,fan_in,fan_out")
+      .select("id,path,folder,language,line_count,content_hash,module_kind,framework_role,commonjs_exports,fan_in,fan_out")
       .eq("analysis_id", id)
       .order("path")
       .limit(10000),
@@ -48,9 +51,16 @@ export default async function AnalysisMapPage({ params }: { params: Promise<{ id
       .select("source_file_id,target_file_id,kind")
       .eq("analysis_id", id)
       .limit(10000),
+    supabase
+      .from("routes")
+      .select("file_id,method,path")
+      .eq("analysis_id", id)
+      .order("path")
+      .limit(10000),
   ]);
   if (fileResult.error) throw new Error(`Could not load parsed files: ${fileResult.error.message}`);
   if (edgeResult.error) throw new Error(`Could not load dependency edges: ${edgeResult.error.message}`);
+  if (routeResult.error) throw new Error(`Could not load extracted routes: ${routeResult.error.message}`);
 
   const fileRows = (fileResult.data ?? []) as FileRow[];
   const files: ParsedFile[] = fileRows.map((file) => ({
@@ -61,11 +71,16 @@ export default async function AnalysisMapPage({ params }: { params: Promise<{ id
     hash: file.content_hash ?? "",
     moduleKind: file.module_kind,
     frameworkRole: file.framework_role,
+    commonJsExports: file.commonjs_exports,
     fanIn: file.fan_in,
     fanOut: file.fan_out,
   }));
   const pathById = new Map(fileRows.map((file) => [file.id, file.path]));
-  const validKinds = new Set<DependencyEdge["kind"]>(["import", "re-export", "dynamic-import"]);
+  const routes: ParsedRoute[] = ((routeResult.data ?? []) as RouteRow[]).flatMap((route) => {
+    const file = pathById.get(route.file_id);
+    return file ? [{ file, method: route.method, path: route.path }] : [];
+  });
+  const validKinds = new Set<DependencyEdge["kind"]>(["import", "re-export", "dynamic-import", "require"]);
   const edges: DependencyEdge[] = ((edgeResult.data ?? []) as EdgeRow[]).flatMap((edge) => {
     const source = pathById.get(edge.source_file_id);
     const target = pathById.get(edge.target_file_id);
@@ -96,6 +111,8 @@ export default async function AnalysisMapPage({ params }: { params: Promise<{ id
       <RepositoryMapWorkspace
         files={files}
         edges={edges}
+        routes={routes}
+        framework={analysis.parser_adapter ?? "fallback"}
         importsSeen={analysis.imports_seen}
         importsResolved={analysis.imports_resolved}
         importsUnresolved={analysis.imports_unresolved}

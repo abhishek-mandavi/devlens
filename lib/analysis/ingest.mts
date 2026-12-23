@@ -57,6 +57,7 @@ function fileRows(parsed: ParseResult, organizationId: string, analysisId: strin
     language: file.language,
     module_kind: file.moduleKind,
     framework_role: file.frameworkRole,
+    commonjs_exports: file.commonJsExports,
     fan_in: file.fanIn,
     fan_out: file.fanOut,
   }));
@@ -108,6 +109,14 @@ function skippedRows(files: readonly SkippedFile[], organizationId: string, anal
   }));
 }
 
+function routeRows(routes: ParseResult["routes"], organizationId: string, analysisId: string, fileIds: ReadonlyMap<string, string>) {
+  return routes.map((route) => {
+    const fileId = fileIds.get(route.file);
+    if (!fileId) throw new Error(`Parser route points to an unstored file: ${route.file}`);
+    return { organization_id: organizationId, analysis_id: analysisId, file_id: fileId, method: route.method, path: route.path };
+  });
+}
+
 async function storeParseResult(
   supabase: SupabaseClient,
   parsed: ParseResult,
@@ -141,6 +150,12 @@ async function storeParseResult(
     throwIfError(error);
   });
 
+  const routes = routeRows(parsed.routes, organizationId, analysisId, fileIds);
+  await insertBatches(routes, async (batch) => {
+    const { error } = await supabase.from("routes").insert(batch);
+    throwIfError(error);
+  });
+
   const { error } = await supabase
     .from("analyses")
     .update({
@@ -164,6 +179,7 @@ async function failAnalysis(supabase: SupabaseClient, analysisId: string, stage:
   await supabase.from("files").delete().eq("analysis_id", analysisId);
   await supabase.from("import_coverage").delete().eq("analysis_id", analysisId);
   await supabase.from("analysis_skipped_files").delete().eq("analysis_id", analysisId);
+  await supabase.from("routes").delete().eq("analysis_id", analysisId);
   const { error: updateError } = await supabase
     .from("analyses")
     .update({

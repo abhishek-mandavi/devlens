@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { resolveOrganization } from "./actions";
 
-export function Activate() {
+export function Activate({ repositoryUrl }: { repositoryUrl: string | null }) {
   const { setActive } = useClerk();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -17,9 +17,11 @@ export function Activate() {
     started.current = true;
     resolveOrganization()
       .then((organization) => setActive({ organization }))
-      .then(() => router.replace("/"))
+      .then(() => router.replace(repositoryUrl
+        ? `/start/continue?repositoryUrl=${encodeURIComponent(repositoryUrl)}`
+        : "/home"))
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
-  }, [setActive, router]);
+  }, [setActive, router, repositoryUrl]);
 
   return error ? (
     <p className="text-xs text-fg">Couldn&apos;t set up an organization: {error}</p>

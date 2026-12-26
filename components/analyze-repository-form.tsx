@@ -1,9 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useAuth } from "@clerk/nextjs";
 import { useState, type FormEvent } from "react";
 
 export function AnalyzeRepositoryForm() {
+  const { isSignedIn, isLoaded, orgId } = useAuth();
   const router = useRouter();
   const [repositoryUrl, setRepositoryUrl] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -12,6 +14,16 @@ export function AnalyzeRepositoryForm() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage(null);
+    if (!isLoaded) return;
+    if (!isSignedIn) {
+      const next = `/start?repositoryUrl=${encodeURIComponent(repositoryUrl)}`;
+      router.push(`/sign-in?redirect_url=${encodeURIComponent(next)}`);
+      return;
+    }
+    if (!orgId) {
+      router.push(`/start?repositoryUrl=${encodeURIComponent(repositoryUrl)}`);
+      return;
+    }
     setSubmitting(true);
     try {
       const response = await fetch("/api/analyses", {

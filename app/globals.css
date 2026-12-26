@@ -71,6 +71,38 @@ body {
   font-size: 0.8125rem;
 }
 
+.landing-map path,
+.landing-flow path {
+  fill: none;
+  stroke: var(--edge);
+  stroke-width: 1.25;
+  vector-effect: non-scaling-stroke;
+}
+
+.landing-map rect,
+.landing-flow rect {
+  fill: var(--canvas);
+  stroke: var(--line);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.landing-map circle,
+.landing-flow circle {
+  fill: var(--accent);
+}
+
+.landing-map .landing-map-detail,
+.landing-flow .landing-flow-detail {
+  stroke: var(--line);
+}
+
+@media (max-width: 640px) {
+  .landing-hero {
+    min-height: auto;
+  }
+}
+
 /* React Flow's base stylesheet leaves edges unstyled; they're greyscale until
    a selection gives them a direction. */
 .react-flow__edge-path {

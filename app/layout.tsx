@@ -17,8 +17,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "DevLens | Codebase map",
-  description: "Explore the shape and dependencies of your codebase.",
+  title: "DevLens | See how your code connects",
+  description: "Map real imports in a public TypeScript or JavaScript repository and see what depends on what.",
 };
 
 const clerkAppearance = {

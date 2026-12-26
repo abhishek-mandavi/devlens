@@ -24,3 +24,6 @@ Run `npm run build`.
 Run the standalone parser with `npm run parse -- <repository-directory>`. It prints file and import coverage, including skipped and unresolved reasons. Add `--out <result.mts>` to write the complete typed parse result to a file outside the repository.
 
 Run `npm run typecheck:parser` to type-check the parser and CLI.
+
+## Project Live:-
+https://devlens-tr7d.vercel.app/
